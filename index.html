@@ -113,6 +113,12 @@ dialog::backdrop{background:#0008}
 <div class="card"><h2>1. Send from this phone</h2><p class="mute">Saves an encrypted file to Downloads. Move it to the other phone with Quick Share or Bluetooth. Keep a copy as your backup too.</p><button class="pri" id="bkSave">Save sync file</button></div>
 <div class="card"><h2>2. Merge on the other phone</h2><label>Sync file<input type="file" id="bkFile" accept=".json"></label><label>Passcode of the phone that made it<input type="password" id="bkPw" autocomplete="off"></label><button class="pri" id="bkLoad">Merge</button><p class="mute">The newest change to each record wins. Deletions carry over too.</p></div>
 <div class="card"><h2>Spreadsheet export</h2><p class="mute">Not encrypted: anyone with the file can read it.</p><button id="csv">Download CSV</button></div>
+<form class="card" id="pcForm"><h2>Change passcode</h2>
+<label>Current passcode<input type="password" id="pcOld" autocomplete="off" required></label>
+<label>New passcode<input type="password" id="pcNew" autocomplete="off" required></label>
+<label>Type the new one again<input type="password" id="pcNew2" autocomplete="off" required></label>
+<p class="mute">At least 8 characters. Files saved earlier still open with the old passcode.</p>
+<button class="pri" id="pcBtn">Change passcode</button></form>
 </section>
 </div>
 <div id="msg" role="status" hidden></div>
@@ -136,10 +142,12 @@ const isOwn=t=>t.type==='transfer'||t.cat==='Transfer (own account)';
 
 const b64=u=>{let s='';new Uint8Array(u).forEach(c=>s+=String.fromCharCode(c));return btoa(s)};
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const derive=async(pw,salt,iter)=>{
-  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
-  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const bits=async(pw,salt,iter)=>{
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,256));
 };
+const toKey=raw=>crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+const derive=async(pw,salt,iter)=>toKey(await bits(pw,salt,iter));
 // The document id is bound to the ciphertext so records cannot be swapped.
 const seal=async(k,id,obj)=>{const iv=crypto.getRandomValues(new Uint8Array(12));
   const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},k,enc.encode(JSON.stringify(obj)));
@@ -423,9 +431,38 @@ $('csv').onclick=()=>{
   const rows=[...txs.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.type,accName(t.acc),t.to?accName(t.to):'',(t.amt/100).toFixed(2),t.cat||'',t.rem,t.desc||''].map(c).join(','));
   download('khata-'+today()+'.csv','﻿Date,Type,Account,To,Amount,Category,Remark,Bank details\n'+rows.join('\n'))};
 
+const retry=async fn=>{for(let n=0;;n++){try{return await fn()}catch(e){if(n>=5||!['resource_exhausted','unavailable'].includes(e.code))throw e;await new Promise(r=>setTimeout(r,1000*(n+1)))}}};
+// Moves every record from the old key to the new one. Safe to run again if interrupted.
+async function rekey(newKey,oldKey){
+  for(const [id,d] of [...stored]){
+    try{await open(newKey,id,d);continue}catch(e){}
+    let obj;try{obj=await open(oldKey,id,d)}catch(e){continue}
+    const sealed=await seal(newKey,id,obj);
+    await retry(()=>col.doc(id).set(sealed));stored.set(id,sealed);touch();
+  }
+  const {old,...done}=vault;
+  await retry(()=>col.doc('vault').set(done));vault=done;
+}
+$('pcForm').onsubmit=e=>{e.preventDefault();busy($('pcBtn'),async()=>{
+  const cur=$('pcOld').value,next=$('pcNew').value;
+  if(next.length<8)return say('Use at least 8 characters.');
+  if(next!==$('pcNew2').value)return say('The new passcodes do not match.');
+  const oldRaw=await bits(cur,unb64(vault.salt),vault.iter),oldKey=await toKey(oldRaw);
+  try{await open(oldKey,'vault',vault.check)}catch(err){return say('Current passcode is wrong.')}
+  say('Changing passcode. Keep the app open.');
+  const salt=crypto.getRandomValues(new Uint8Array(16)),newKey=await derive(next,salt,ITER);
+  // The old key is kept, locked by the new one, until every record has moved.
+  const v={salt:b64(salt),iter:ITER,check:await seal(newKey,'vault',{ok:1}),old:await seal(newKey,'old',b64(oldRaw))};
+  const before=vault;vault=v;
+  try{await col.doc('vault').set(v)}catch(err){vault=before;throw err}
+  key=newKey;
+  try{await rekey(newKey,oldKey)}catch(err){return say('Passcode changed. Unlock again to finish updating records.')}
+  $('pcForm').reset();say('Passcode changed');
+})};
+
 function lock(){
   if(!key)return;key=null;accounts.clear();txs.clear();clearTimeout(idle);
-  closeRow();clearImport();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('bkPw').value='';
+  closeRow();clearImport();$('pcForm').reset();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('bkPw').value='';
   ['list','accList','fAcc','imAcc'].forEach(i=>$(i).replaceChildren());$('total').textContent=$('month').textContent='';
   $('app').hidden=$('lockBtn').hidden=true;$('gate').hidden=false;gate();
 }
@@ -451,6 +488,9 @@ $('gateForm').onsubmit=e=>{e.preventDefault();busy($('gateBtn'),async()=>{
     const k=await derive(pw,unb64(vault.salt),vault.iter);
     try{await open(k,'vault',vault.check)}catch(err){return say('Wrong passcode.')}
     key=k;
+  }
+  if(vault.old){
+    try{await rekey(key,await toKey(unb64(await open(key,'old',vault.old))))}catch(err){say('Some records are still being updated. Unlock again later.')}
   }
   accounts.clear();txs.clear();let bad=0;
   for(const [id,d] of stored){try{const o=await open(key,id,d);if(!o.del)(id[0]==='a'?accounts:txs).set(id,o)}catch(err){bad++}}
