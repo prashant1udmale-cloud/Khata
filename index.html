@@ -70,12 +70,14 @@ dialog::backdrop{background:#0008}
 
 <section data-view="tx">
 <div class="card"><div class="mute">Net (money in − money out)</div><div class="big" id="total"></div><div class="mute" id="month"></div></div>
-<div class="card">
+<div class="card"><h2>Month by month</h2><p class="mute">Tap a month to see its transactions. Own-account transfers are left out.</p><div id="months"></div></div>
+<div class="card" id="hist">
 <h2>History</h2>
 <div id="remind" hidden><p class="out" id="remindText"></p><button type="button" id="remindShow">Show them</button></div>
 <p><button type="button" id="exportNow">Export with remarks (CSV)</button></p>
 <label>Search remarks, details or category<input id="q" type="search"></label>
 <label>Account<select id="fAcc"></select></label>
+<label>Month<select id="fMonth"></select></label>
 <label class="check"><input type="checkbox" id="fTodo">Only rows with no remark</label>
 <p class="mute">Tap a row to add its remark. Swipe sideways for more columns.</p>
 <div id="list"></div>
@@ -105,7 +107,7 @@ dialog::backdrop{background:#0008}
 <label>Bank name<input id="aBank" required maxlength="60"></label>
 <label>Account number<input id="aNum" inputmode="numeric" maxlength="24"></label>
 <p class="mute">Never save a PIN, OTP, CVV or net-banking password here.</p>
-<div class="row"><button class="pri">Save</button><button type="button" id="acCancel" hidden>Cancel</button><button type="button" id="acDel" class="out" hidden>Delete</button></div>
+<div class="row"><button class="pri">Save</button><button type="button" id="acCancel" hidden>Cancel</button><button type="button" id="acDel" class="out" hidden>Delete</button><button type="button" id="acClear" class="out" hidden>Delete its transactions</button></div>
 </form>
 </section>
 
@@ -171,8 +173,8 @@ async function remove(id){await save(id,{del:true})}
 
 // Two-tap confirmation (browser confirm() is unavailable here).
 function sure(btn){
-  if(armed===btn){armed=null;btn.textContent='Delete';return true}
-  armed=btn;btn.textContent='Tap again to delete';setTimeout(()=>{if(armed===btn){armed=null;btn.textContent='Delete'}},3000);return false;
+  if(armed===btn){armed=null;btn.textContent=btn.dataset.label;return true}
+  btn.dataset.label=btn.dataset.label||btn.textContent;armed=btn;btn.textContent='Tap again to delete';setTimeout(()=>{if(armed===btn){armed=null;btn.textContent=btn.dataset.label}},3000);return false;
 }
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
@@ -200,12 +202,30 @@ function balances(){
 function render(){
   const bal=balances();
   $('total').textContent=money([...bal.values()].reduce((s,v)=>s+v,0));
-  const m=today().slice(0,7);let i=0,o=0;
-  txs.forEach(t=>{if(t.date.startsWith(m)&&!isOwn(t)){if(t.type==='in')i+=t.amt;else if(t.type==='out')o+=t.amt}});
-  $('month').textContent='This month: in '+money(i)+' · out '+money(o);
   options($('imAcc'));options($('fAcc'),'All accounts');
   const q=$('q').value.trim().toLowerCase(), f=$('fAcc').value, todo=$('fTodo').checked;
-  const rows=[...txs].filter(([,t])=>(!q||[t.rem,t.desc,t.cat].join(' ').toLowerCase().includes(q))&&(!f||t.acc===f||t.to===f)&&(!todo||!t.rem)).sort((a,b)=>b[1].date.localeCompare(a[1].date)||b[1].at-a[1].at);
+  const sums=new Map();
+  txs.forEach(t=>{
+    if(f&&t.acc!==f&&t.to!==f)return;
+    const k=t.date.slice(0,7),s=sums.get(k)||{in:0,out:0};sums.set(k,s);
+    if(!isOwn(t)&&t.type!=='transfer')s[t.type]+=t.amt;
+  });
+  const keys=[...sums.keys()].sort().reverse(), chosen=$('fMonth').value;
+  const label=k=>new Date(k+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'});
+  $('fMonth').replaceChildren(new Option('All months',''),...keys.map(k=>new Option(label(k),k)));
+  $('fMonth').value=keys.includes(chosen)?chosen:'';
+  const mo=$('fMonth').value, shown=mo||keys[0];
+  $('month').textContent=shown?label(shown)+': in '+money(sums.get(shown).in)+' · out '+money(sums.get(shown).out):'';
+  if(keys.length){
+    const mt=table(['Month','In','Out','Net']);
+    keys.forEach(k=>{const s=sums.get(k),tr=mt.body.insertRow();tr.tabIndex=0;
+      [[label(k)],[money(s.in),'num in'],[money(s.out),'num out'],[money(s.in-s.out),'num']].forEach(([v,c])=>{const td=tr.insertCell();td.textContent=v;if(c)td.className=c});
+      tr.onclick=()=>{$('fMonth').value=k;render();$('hist').scrollIntoView()};
+      tr.onkeydown=e=>{if(e.key==='Enter')tr.onclick()};
+    });
+    $('months').replaceChildren(mt.wrap);
+  }else $('months').replaceChildren(el('p','Nothing imported yet.','mute'));
+  const rows=[...txs].filter(([,t])=>(!q||[t.rem,t.desc,t.cat].join(' ').toLowerCase().includes(q))&&(!f||t.acc===f||t.to===f)&&(!todo||!t.rem)&&(!mo||t.date.startsWith(mo))).sort((a,b)=>b[1].date.localeCompare(a[1].date)||b[1].at-a[1].at);
   const missing=[...txs.values()].filter(t=>!t.rem).length;
   $('remind').hidden=!missing;
   $('remindText').textContent=missing+(missing===1?' transaction has':' transactions have')+' no remark.';
@@ -225,23 +245,27 @@ function render(){
   if(!accounts.size)$('accList').append(el('p','No accounts yet.','mute'));
 }
 
-function resetAc(){editAc=null;$('acForm').reset();$('acTitle').textContent='Add account';$('acCancel').hidden=$('acDel').hidden=true}
+function resetAc(){editAc=null;$('acForm').reset();$('acTitle').textContent='Add account';$('acCancel').hidden=$('acDel').hidden=$('acClear').hidden=true}
 function startAc(id){const a=accounts.get(id);editAc=id;$('aBank').value=a.bank;$('aNum').value=a.num;
-  $('acTitle').textContent='Edit account';$('acCancel').hidden=$('acDel').hidden=false;$('acForm').scrollIntoView()}
+  $('acTitle').textContent='Edit account';$('acCancel').hidden=$('acDel').hidden=$('acClear').hidden=false;$('acForm').scrollIntoView()}
 
 // Disables the button while saving and reports failures.
 async function busy(btn,fn){if(btn.disabled)return;btn.disabled=true;
   try{await fn()}catch(e){say(e&&e.code==='quota_exceeded'?'Storage is full.':'That did not work. Please try again.')}
   btn.disabled=false}
 
-$('q').oninput=render;$('fAcc').onchange=render;$('fTodo').onchange=render;
+$('q').oninput=render;$('fAcc').onchange=render;$('fMonth').onchange=render;$('fTodo').onchange=render;
 $('acCancel').onclick=resetAc;
 $('exportNow').onclick=()=>$('csv').click();
-$('remindShow').onclick=()=>{$('q').value='';$('fAcc').value='';$('fTodo').checked=true;render()};
+$('remindShow').onclick=()=>{$('q').value='';$('fAcc').value='';$('fMonth').value='';$('fTodo').checked=true;render()};
 $('acForm').onsubmit=e=>{e.preventDefault();busy($('acForm').querySelector('.pri'),async()=>{
   const bank=$('aBank').value.trim();if(!bank)return say('Enter the bank name.');
   await save(editAc||newId('a'),{bank,num:$('aNum').value.trim()});
   resetAc();render();say('Saved')})};
+$('acClear').onclick=()=>{if(sure($('acClear')))busy($('acClear'),async()=>{
+  const ids=[...txs].filter(([,t])=>t.acc===editAc||t.to===editAc).map(([id])=>id);let n=0;
+  for(const id of ids){if(!key)return;await retry(()=>remove(id));n++;touch()}
+  render();say(n+' transactions deleted')})};
 $('acDel').onclick=()=>{
   if([...txs.values()].some(t=>t.acc===editAc||t.to===editAc))return say('This account has transactions. Delete those first.');
   if(sure($('acDel')))busy($('acDel'),async()=>{await remove(editAc);resetAc();render()})};
@@ -337,7 +361,7 @@ function findHeader(rows){
 }
 function parsed(){
   const c=id=>$(id).value===''?-1:+$(id).value, iD=c('mDate'),iN=c('mDesc'),iW=c('mDeb'),iC=c('mCred'),iA=c('mAmt'),iT=c('mType');
-  const out=[];let skipped=0;
+  const out=[];let skipped=0,flipped=0,unmatched=0;const iB=sheet.bal;
   for(const r of sheet.rows){
     const date=iD<0?'':toDate(r[iD]??'');let v=0;
     if(date){
@@ -346,10 +370,24 @@ function parsed(){
       else if(!deb&&!cred&&iA>=0){v=toPaise(r[iA]??'');
         if(iT>=0){const k=norm(r[iT]??'');if(/^d/.test(k))v=-Math.abs(v);else if(/^c/.test(k))v=Math.abs(v);else v=0}}
     }
-    if(date&&v)out.push({date,type:v<0?'out':'in',amt:Math.abs(v),desc:iN<0?'':String(r[iN]??'').trim().slice(0,300)});
+    const desc=iN<0?'':String(r[iN]??'').trim().slice(0,300);
+    const summary=/^(opening|closing) balance|^(grand )?total\b|^b\/f\b|^brought forward|^carried forward/i.test(desc);
+    const bal=iB<0||String(r[iB]??'').trim()===''?null:toPaise(r[iB]);
+    if(date&&v&&!summary)out.push({date,type:v<0?'out':'in',amt:Math.abs(v),desc,bal});
     else if(r.some(x=>String(x).trim()))skipped++;
   }
-  return {out,skipped};
+  // Banks list oldest or newest first: pick whichever order agrees with the balances.
+  const change=(i,step)=>{const a=out[i],b=out[i-step];return a.bal===null||!b||b.bal===null?null:a.bal-b.bal};
+  const score=step=>out.filter((t,i)=>{const d=change(i,step);return d!==null&&Math.abs(d)===t.amt}).length;
+  const step=score(1)>=score(-1)?1:-1;
+  if(score(step)>out.length/2){
+    const fixes=out.map((t,i)=>change(i,step));
+    out.forEach((t,i)=>{const d=fixes[i];if(d===null)return;
+      if(Math.abs(d)!==t.amt){unmatched++;return}
+      const type=d<0?'out':'in';if(type!==t.type){t.type=type;flipped++}});
+  }
+  out.forEach(t=>delete t.bal);
+  return {out,skipped,flipped,unmatched};
 }
 // Skip rows already recorded. Counts matter: two identical payments stay two.
 function fresh(list,acc){
@@ -360,11 +398,13 @@ function fresh(list,acc){
   return list.filter(t=>{for(const key of [k(t,t.desc),k(t,'')]){const n=have.get(key);if(n){have.set(key,n-1);return false}}return true});
 }
 function preview(){
-  const {out,skipped}=parsed(),acc=$('imAcc').value,add=fresh(out,acc);
+  const {out,skipped,flipped,unmatched}=parsed(),acc=$('imAcc').value,add=fresh(out,acc);
   const tb=table(['Date','Debit','Credit','Details']);
   add.slice(0,8).forEach(t=>{const tr=tb.body.insertRow();[t.date,t.type==='out'?money(t.amt):'',t.type==='in'?money(t.amt):'',t.desc].forEach(v=>tr.insertCell().textContent=v)});
   $('imPrev').replaceChildren(tb.wrap);
   $('imInfo').textContent=add.length+' new · '+(out.length-add.length)+' already recorded · '+skipped+' non-transaction lines ignored. Dates are read as day/month/year.';
+  const sum=k=>money(out.reduce((n,t)=>n+(t.type===k?t.amt:0),0));
+  $('imInfo').textContent+=' File totals: in '+sum('in')+', out '+sum('out')+'. Compare these with your statement before importing.'+(flipped?' '+flipped+' rows corrected using the balance column.':'')+(unmatched?' '+unmatched+' rows do not match the balance; please check them.':'');
   $('imGo').textContent='Import '+add.length;$('imGo').disabled=!add.length||!acc;
 }
 function clearImport(){sheet=null;$('imFile').value='';$('imMap').hidden=true;$('imPrev').replaceChildren();$('imInfo').textContent=''}
@@ -381,7 +421,7 @@ $('imFile').onchange=async()=>{
   }catch(e){return say('Could not read this file. If it has a password, save an unprotected copy, or download CSV.')}
   if(!key)return;
   const h=findHeader(rows);if(h<0)return say('No date and amount headings found in this file.');
-  sheet={rows:rows.slice(h+1)};
+  sheet={rows:rows.slice(h+1),bal:Array.from(rows[h],norm).findIndex(n=>/balance/.test(n))};
   const heads=Array.from(rows[h],norm);
   for(const [id,res] of Object.entries(MAPS)){
     const sel=$(id);sel.replaceChildren(new Option('— none —',''));
@@ -463,7 +503,7 @@ $('pcForm').onsubmit=e=>{e.preventDefault();busy($('pcBtn'),async()=>{
 function lock(){
   if(!key)return;key=null;accounts.clear();txs.clear();clearTimeout(idle);
   closeRow();clearImport();$('pcForm').reset();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('bkPw').value='';
-  ['list','accList','fAcc','imAcc'].forEach(i=>$(i).replaceChildren());$('total').textContent=$('month').textContent='';
+  ['list','accList','fAcc','imAcc','fMonth','months'].forEach(i=>$(i).replaceChildren());$('total').textContent=$('month').textContent='';
   $('app').hidden=$('lockBtn').hidden=true;$('gate').hidden=false;gate();
 }
 const touch=()=>{clearTimeout(idle);if(key)idle=setTimeout(lock,5*60000)};

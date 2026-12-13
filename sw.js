@@ -1,5 +1,5 @@
 // Keeps the app and the Excel reader on the phone so it works without internet.
-const CACHE='khata-v5';
+const CACHE='khata-v7';
 const FILES=['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 const EXCEL='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(async c=>{
