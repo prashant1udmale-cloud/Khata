@@ -43,6 +43,7 @@ tbody tr{cursor:pointer}
 dialog{width:min(94vw,520px);border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:16px}
 dialog::backdrop{background:#0008}
 .check{display:flex;gap:8px;align-items:center}.check input{width:auto;margin:0}
+summary{cursor:pointer;margin-bottom:10px;color:var(--acc)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -63,6 +64,7 @@ dialog::backdrop{background:#0008}
 <div id="app" hidden>
 <nav class="row">
 <button data-tab="tx" aria-pressed="true">Transactions</button>
+<button data-tab="rv" aria-pressed="false">Review</button>
 <button data-tab="im" aria-pressed="false">Import</button>
 <button data-tab="ac" aria-pressed="false">Accounts</button>
 <button data-tab="bk" aria-pressed="false">Sync</button>
@@ -82,6 +84,12 @@ dialog::backdrop{background:#0008}
 <p class="mute">Tap a row to add its remark. Swipe sideways for more columns.</p>
 <div id="list"></div>
 </div>
+</section>
+
+<section data-view="rv" hidden>
+<div class="card"><h2>Review suggestions</h2><p class="mute">Similar payments are grouped. Check the remark, then tap ✓. Nothing is saved until you do.</p><p id="rvCount"></p></div>
+<div id="rvList"></div>
+<button type="button" id="rvMore" hidden>Show more</button>
 </section>
 
 <section data-view="im" hidden>
@@ -172,7 +180,7 @@ const newId=p=>p+'_'+b64(crypto.getRandomValues(new Uint8Array(9))).replace(/\//
 const accName=id=>{const a=accounts.get(id);return a?a.bank+(a.num?' ••'+a.num.slice(-4):''):'Unknown'};
 
 async function save(id,obj,keepTime){
-  await put(id,obj,keepTime);queueSync();
+  await put(id,obj,keepTime);dirty.add(id);queueSync();
 }
 async function put(id,obj,keepTime){
   if(!keepTime)obj={...obj,u:Date.now()};
@@ -253,6 +261,7 @@ function render(){
     const box=$('list').querySelector('.scroll'),x=box?box.scrollLeft:0,y=box?box.scrollTop:0;
     $('list').replaceChildren(tb.wrap);tb.wrap.scrollLeft=x;tb.wrap.scrollTop=y;
   }else $('list').replaceChildren(el('p',accounts.size?'No transactions yet. Add them from the Import tab.':'Add your first account in the Accounts tab.','mute'));
+  renderReview();
   $('accList').replaceChildren(...[...accounts].map(([id,a])=>item(accName(id),a.num||'No account number',money(bal.get(id)),'',()=>startAc(id))));
   if(!accounts.size)$('accList').append(el('p','No accounts yet.','mute'));
 }
@@ -285,6 +294,69 @@ $('acDel').onclick=()=>{
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',x===b));
   document.querySelectorAll('[data-view]').forEach(v=>v.hidden=v.dataset.view!==b.dataset.tab)});
+
+/* Suggested remarks, worked out on this phone from the bank details */
+const drafts=new Map();let rvShown=15;
+const SKIP=/^(UPI|DR|CR|NEFT|IMPS|RTGS|POS|ECOM|TO|BY|FROM|TRANSFER|TXN|REF|PAYMENT|PAY|MB|IB|INB|ACH|NACH|ECS|MMT|BIL|ONL|MOB|TFR|SENT|RECEIVED|PAID)$/;
+function payee(desc){
+  for(const part of String(desc||'').toUpperCase().split(/[\/\-|:*_]+/)){
+    const words=part.replace(/\S*@\S*/g,' ').split(/[^A-Z0-9&]+/).filter(w=>w&&!/\d/.test(w)&&!SKIP.test(w));
+    const name=words.join(' ').trim();if(name.length>=3)return name.slice(0,30);
+  }
+  return '';
+}
+const RULES=[[/SWIGGY|ZOMATO|BLINKIT|ZEPTO|BIGBASKET|GROCER|KIRANA|DAIRY|RESTAURANT|HOTEL|CAFE/,'Food & groceries','Food and groceries'],
+  [/\bRENT\b/,'Rent','Rent'],[/ELECTRIC|MSEB|MSEDCL|RECHARGE|AIRTEL|\bJIO\b|VODAFONE|BROADBAND|\bGAS\b|WATER BILL|BILLDESK/,'Bills','Bill payment'],
+  [/UBER|\bOLA\b|RAPIDO|IRCTC|REDBUS|PETROL|FUEL|FASTAG|METRO/,'Travel','Travel'],[/AMAZON|FLIPKART|MYNTRA|MEESHO|AJIO|DMART/,'Shopping','Shopping'],
+  [/HOSPITAL|PHARMA|MEDICAL|CLINIC|APOLLO/,'Health','Medical'],[/SCHOOL|COLLEGE|TUITION|UDEMY/,'Education','Education fee'],
+  [/SALARY/,'Salary','Salary'],[/ZERODHA|GROWW|MUTUAL|\bSIP\b|\bPPF\b/,'Investment','Investment'],[/\bEMI\b|\bLOAN\b/,'Loan / EMI','Loan EMI'],
+  [/\bATM\b|CASH W|\bNWD\b|\bATW\b/,'Cash withdrawal','Cash withdrawal']];
+function groups(){
+  const learned=new Map();
+  [...txs.values()].filter(t=>t.rem&&payee(t.desc)).sort((a,b)=>(a.u||0)-(b.u||0)).forEach(t=>learned.set(t.type+'|'+payee(t.desc),t));
+  const out=new Map();
+  txs.forEach((t,id)=>{
+    if(t.rem)return;
+    const name=payee(t.desc),k=name?t.type+'|'+name:id;
+    if(!out.has(k)){
+      const old=learned.get(k),rule=RULES.find(r=>r[0].test(String(t.desc||'').toUpperCase()));
+      out.set(k,{name:name||t.desc||'No bank details',type:t.type,ids:[],total:0,
+        rem:old?old.rem:rule?rule[2]:name?(t.type==='in'?'Received from ':'Paid to ')+name:'',
+        cat:old?old.cat:rule?rule[1]:''});
+    }
+    const g=out.get(k);g.ids.push(id);g.total+=t.amt;
+  });
+  return [...out].sort((a,b)=>b[1].ids.length-a[1].ids.length||b[1].total-a[1].total);
+}
+function renderReview(){
+  const all=groups(),left=all.reduce((n,[,g])=>n+g.ids.length,0);
+  $('rvCount').textContent=left?left+' entries to review in '+all.length+' groups.':'Every entry has a remark.';
+  $('rvList').replaceChildren(...all.slice(0,rvShown).map(([k,g])=>{
+    const d=drafts.get(k)||{rem:g.rem,cat:g.cat,off:new Set()};drafts.set(k,d);
+    const card=el('div',null,'card');
+    card.append(el('h2',g.name),el('p',g.ids.length+(g.ids.length===1?' entry · ':' entries · ')+(g.type==='in'?'in ':'out ')+money(g.total),'mute'));
+    const rl=el('label','Remark'),ri=el('input');ri.maxLength=200;ri.value=d.rem;ri.oninput=()=>d.rem=ri.value;rl.append(ri);
+    const cl=el('label','Category'),cs=el('select');cs.add(new Option('No category',''));CATS.forEach(c=>cs.add(new Option(c)));cs.value=d.cat||'';cs.onchange=()=>d.cat=cs.value;cl.append(cs);
+    const det=el('details');det.append(el('summary','See entries (untick any that differ)'));
+    det.ontoggle=()=>{if(!det.open||det.dataset.done)return;det.dataset.done=1;
+      g.ids.forEach(id=>{const t=txs.get(id),l=el('label',null,'check'),c=el('input');c.type='checkbox';c.checked=!d.off.has(id);
+        c.onchange=()=>{c.checked?d.off.delete(id):d.off.add(id);label()};
+        l.append(c,el('span',t.date+' · '+money(t.amt)+' · '+(t.desc||accName(t.acc))));det.append(l)})};
+    const ok=el('button',null,'pri');ok.type='button';
+    const chosen=()=>g.ids.filter(id=>!d.off.has(id));
+    const label=()=>{const n=chosen().length;ok.textContent='✓ Confirm '+n;ok.disabled=!n};label();
+    ok.onclick=()=>busy(ok,async()=>{
+      const rem=d.rem.trim();if(!rem)return say('Type a remark first.');
+      let n=0;
+      for(const id of chosen()){if(!key)return;const t=txs.get(id);if(!t||t.rem)continue;
+        await retry(()=>save(id,{...t,rem,cat:d.cat||''}));n++;touch();ok.textContent='Saving '+n}
+      drafts.delete(k);render();say(n+' entries confirmed');
+    });
+    card.append(rl,cl,det,ok);return card;
+  }));
+  $('rvMore').hidden=all.length<=rvShown;
+}
+$('rvMore').onclick=()=>{rvShown+=15;renderReview()};
 
 /* Row editor with voice */
 const stopMic=()=>mic&&mic.active()?mic.stop().catch(()=>{}):Promise.resolve();
@@ -516,7 +588,7 @@ $('pcForm').onsubmit=e=>{e.preventDefault();busy($('pcBtn'),async()=>{
 
 function lock(){
   if(!key)return;key=null;accounts.clear();txs.clear();clearTimeout(idle);
-  cloud=null;clearTimeout(syncTimer);$('cForm').reset();showCloud();closeRow();clearImport();$('pcForm').reset();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('bkPw').value='';
+  drafts.clear();rvShown=15;$('rvList').replaceChildren();cloud=null;clearTimeout(syncTimer);$('cForm').reset();showCloud();closeRow();clearImport();$('pcForm').reset();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('bkPw').value='';
   ['list','accList','fAcc','imAcc','fMonth','months'].forEach(i=>$(i).replaceChildren());$('total').textContent=$('month').textContent='';
   $('app').hidden=$('lockBtn').hidden=true;$('gate').hidden=false;gate();
 }
@@ -553,7 +625,7 @@ $('gateForm').onsubmit=e=>{e.preventDefault();busy($('gateBtn'),async()=>{
 })};
 
 /* Online copy: only encrypted records leave the phone. */
-let cloud=null,local=null,syncing=false,again=false,syncTimer=null;
+let cloud=null,local=null,syncing=false,syncTimer=null,lastPull=0;const dirty=new Set();
 const status=t=>{$('cStat').textContent=t};
 const showCloud=()=>{$('cForm').hidden=!!cloud;$('cOn').hidden=!cloud;if(!cloud)status('Not connected.')};
 async function api(url,opt){
@@ -583,11 +655,28 @@ async function readAll(c){
   return out;
 }
 const saveCloud=async()=>{const sealed=await seal(key,'cloud',cloud?{api:cloud.api,proj:cloud.proj,uid:cloud.uid,refresh:cloud.refresh,raw:cloud.raw}:{off:true});await col.doc('cloud').set(sealed);local=sealed};
-function queueSync(){if(!cloud)return;clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,2000)}
+function queueSync(){if(!cloud)return;clearTimeout(syncTimer);syncTimer=setTimeout(pushChanges,2000)}
+async function pushChanges(){
+  if(!cloud||!key||!dirty.size)return;
+  if(syncing){queueSync();return}
+  syncing=true;
+  const c=cloud,mine=key;let n=0;
+  try{
+    const ck=await toKey(unb64(c.raw));
+    for(const id of [...dirty]){
+      if(cloud!==c||key!==mine)return;
+      dirty.delete(id);
+      try{await write(c,id,await seal(ck,id,await open(key,id,stored.get(id))))}catch(e){dirty.add(id);throw e}
+      n++;status('Uploading '+n+'…');
+    }
+    await saveCloud();status('Synced at '+new Date().toLocaleTimeString('en-IN')+': '+n+' sent.');
+  }catch(e){status('Not uploaded yet: '+e.message+'. Tap Sync now later.')}
+  finally{syncing=false}
+}
 async function syncNow(){
   if(!cloud||!key)return;
-  if(syncing){again=true;return}
-  syncing=true;
+  if(syncing)return;
+  syncing=true;lastPull=Date.now();dirty.clear();
   const c=cloud,mine=key,live=()=>cloud===c&&key===mine;
   try{
     status('Syncing…');
@@ -614,7 +703,7 @@ async function syncNow(){
   }catch(e){
     status(!navigator.onLine?'Offline. Will sync when you are back online.':'Sync failed: '+e.message);
   }finally{
-    syncing=false;if(again){again=false;queueSync()}
+    syncing=false;if(dirty.size)queueSync()
   }
 }
 async function startCloud(){
@@ -643,7 +732,7 @@ $('cForm').onsubmit=e=>{e.preventDefault();busy($('cBtn'),async()=>{
 $('cNow').onclick=syncNow;
 $('cOff').onclick=async()=>{cloud=null;clearTimeout(syncTimer);await saveCloud();showCloud()};
 addEventListener('online',syncNow);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNow()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastPull>600000)syncNow()});
 
 function fail(t){$('gateTitle').textContent='Cannot open your records';$('gateNote').textContent=t;$('gateForm').hidden=true}
 function database(){
