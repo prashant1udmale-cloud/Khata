@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Khata</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src 'self' https://cdnjs.cloudflare.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; worker-src 'self' blob:; form-action 'none'">
+<meta name="theme-color" content="#14684a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f3f5f2;--card:#fff;--ink:#17231d;--mute:#5d6b63;--line:#d9e0da;--acc:#14684a;--on:#fff;--in:#137a3f;--out:#b23a2e}
+@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#19201c;--ink:#e8eee9;--mute:#9aa89f;--line:#2c3731;--acc:#5cc79a;--on:#08231a;--in:#6fd394;--out:#ff8d7f}}
+:root[data-theme="light"]{--bg:#f3f5f2;--card:#fff;--ink:#17231d;--mute:#5d6b63;--line:#d9e0da;--acc:#14684a;--on:#fff;--in:#137a3f;--out:#b23a2e}
+:root[data-theme="dark"]{--bg:#101512;--card:#19201c;--ink:#e8eee9;--mute:#9aa89f;--line:#2c3731;--acc:#5cc79a;--on:#08231a;--in:#6fd394;--out:#ff8d7f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:0 0 10px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.85rem;color:var(--mute);margin-bottom:10px}
+input,select{display:block;width:100%;margin-top:3px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:var(--on);border-color:var(--acc)}
+button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc);font-weight:600}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+nav{margin-bottom:12px}nav button{flex:1}
+.item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line);width:100%;text-align:left;background:none;border-width:1px 0 0;border-radius:0}
+.item small{display:block;color:var(--mute);overflow-wrap:anywhere}
+.item b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.in{color:var(--in)}.out{color:var(--out)}.mute{color:var(--mute);font-size:.85rem}
+.big{font-size:1.7rem;font-weight:700;font-variant-numeric:tabular-nums}
+#msg{position:sticky;bottom:8px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px}
+.scroll{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{border:1px solid var(--line);padding:7px 8px;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--card)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.wrap{white-space:normal;min-width:160px;overflow-wrap:anywhere}
+tbody tr{cursor:pointer}
+dialog{width:min(94vw,520px);border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:16px}
+dialog::backdrop{background:#0008}
+.check{display:flex;gap:8px;align-items:center}.check input{width:auto;margin:0}
+summary{cursor:pointer;margin-bottom:10px;color:var(--acc)}
+[hidden]{display:none!important}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.filters select,#q{margin:0}
+#remind:not([hidden]){display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+#remind p{margin:0}
+#remind button{flex:none;padding:6px 10px}
+.bar{display:block;width:100%;padding:7px 0;border:0;border-radius:0;background:none;text-align:left}
+div.bar{cursor:default}
+.bar span{display:flex;justify-content:space-between;gap:10px;font-size:.9rem}
+.bar span b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.bar span em{font-style:normal;overflow-wrap:anywhere;min-width:0}
+.bar i{display:block;height:8px;margin-top:4px;background:var(--acc);border-radius:0 4px 4px 0;min-width:2px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stats b{display:block;font-size:1.15rem}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>My Khata</h1><button id="lockBtn" hidden>Lock</button></div>
+
+<section id="gate" class="card">
+<h2 id="gateTitle">Loading…</h2>
+<p class="mute" id="gateNote"></p>
+<form id="gateForm" hidden>
+<label>Passcode<input type="password" id="pw" autocomplete="off" required></label>
+<label id="pw2Wrap" hidden>Type it again<input type="password" id="pw2" autocomplete="off"></label>
+<button class="pri" id="gateBtn">Unlock</button>
+</form>
+</section>
+
+<div id="app" hidden>
+<nav class="row">
+<button data-tab="tx" aria-pressed="true">Transactions</button>
+<button data-tab="rv" aria-pressed="false">Review</button>
+<button data-tab="in" aria-pressed="false">Insights</button>
+<button data-tab="im" aria-pressed="false">Import</button>
+<button data-tab="ac" aria-pressed="false">Accounts</button>
+<button data-tab="bk" aria-pressed="false">Sync</button>
+</nav>
+
+<section data-view="tx">
+<div class="card"><div class="mute">Net (money in − money out)</div><div class="big" id="total"></div><div class="mute" id="month"></div></div>
+<div class="card"><h2>Month by month</h2><p class="mute">Tap a month to see its transactions. Own-account transfers are left out.</p><div id="months"></div></div>
+<div class="card" id="hist">
+<h2>History</h2>
+<div id="remind" hidden><p class="out" id="remindText"></p><button type="button" id="remindShow">Show them</button></div>
+<input id="q" type="search" placeholder="Search person, shop or remark" aria-label="Search person, shop or remark">
+<div class="filters">
+<select id="fCat" aria-label="Category"></select>
+<select id="fAcc" aria-label="Account"></select>
+<select id="fFrom" aria-label="From month"></select>
+<select id="fTo" aria-label="To month"></select>
+</div>
+<label class="check"><input type="checkbox" id="fTodo">Only rows with no remark</label>
+<p class="mute">Tap a row to add its remark. Swipe sideways for more columns.</p>
+<p id="found" aria-live="polite"></p>
+<details><summary>Totals by category for what is shown</summary><div id="catSum"></div></details>
+<p><button type="button" id="exportNow">Export shown entries (CSV)</button></p>
+<div id="list"></div>
+</div>
+</section>
+
+<section data-view="in" hidden>
+<div class="card"><select id="inPeriod" aria-label="Period"></select></div>
+<div id="ins"></div>
+</section>
+
+<section data-view="rv" hidden>
+<div class="card"><h2>Review suggestions</h2><p class="mute">Similar payments are grouped. Check the remark, then tap ✓. Nothing is saved until you do.</p><p id="rvCount"></p></div>
+<div id="rvList"></div>
+<button type="button" id="rvMore" hidden>Show more</button>
+</section>
+
+<section data-view="im" hidden>
+<div class="card"><h2>Import bank statement</h2>
+<p class="mute">Excel (.xls, .xlsx) or CSV. The file is read on your device; PDF is not supported.</p>
+<label>Which account is it?<select id="imAcc"></select></label>
+<label>Statement file<input type="file" id="imFile" accept=".csv,.tsv,.txt,.xls,.xlsx"></label></div>
+<div class="card" id="imMap" hidden><h2>Check the columns</h2>
+<label>Date<select id="mDate"></select></label>
+<label>Details / narration<select id="mDesc"></select></label>
+<label>Debit / withdrawal<select id="mDeb"></select></label>
+<label>Credit / deposit<select id="mCred"></select></label>
+<label>Single amount column (if no debit and credit)<select id="mAmt"></select></label>
+<label>Dr/Cr column (for single amount)<select id="mType"></select></label>
+<p class="mute" id="imInfo"></p><div class="scroll" id="imPrev"></div>
+<button class="pri" id="imGo">Import</button></div>
+</section>
+
+<section data-view="ac" hidden>
+<div class="card"><h2>Your accounts</h2><div id="accList"></div></div>
+<form class="card" id="acForm">
+<h2 id="acTitle">Add account</h2>
+<label>Bank name<input id="aBank" required maxlength="60"></label>
+<label>Account number<input id="aNum" inputmode="numeric" maxlength="24"></label>
+<p class="mute">Never save a PIN, OTP, CVV or net-banking password here.</p>
+<div class="row"><button class="pri">Save</button><button type="button" id="acCancel" hidden>Cancel</button><button type="button" id="acDel" class="out" hidden>Delete</button><button type="button" id="acClear" class="out" hidden>Delete its transactions</button></div>
+</form>
+</section>
+
+<section data-view="bk" hidden>
+<div class="card"><h2>1. Send from this phone</h2><p class="mute">Saves an encrypted file to Downloads. Move it to the other phone with Quick Share or Bluetooth. Keep a copy as your backup too.</p><button class="pri" id="bkSave">Save sync file</button></div>
+<div class="card"><h2>2. Merge on the other phone</h2><label>Sync file<input type="file" id="bkFile" accept=".json"></label><label>Passcode of the phone that made it<input type="password" id="bkPw" autocomplete="off"></label><label class="check"><input type="checkbox" id="bkUndo">Bring back deleted entries found in this file</label><button class="pri" id="bkLoad">Merge</button><p class="mute">The newest change to each record wins. Deletions carry over too.</p></div>
+<div class="card"><h2>Spreadsheet export</h2><p class="mute">Not encrypted: anyone with the file can read it.</p><button id="csv">Download CSV</button></div>
+<div class="card"><h2>Online sync (Firebase)</h2><p class="mute" id="cStat">Not connected.</p>
+<form id="cForm">
+<label>Web API key<input id="cKey" autocomplete="off" required></label>
+<label>Project ID<input id="cProj" autocomplete="off" autocapitalize="off" required></label>
+<label>Firebase user email<input id="cMail" type="email" autocomplete="off" required></label>
+<label>Firebase user password<input id="cPass" type="password" autocomplete="off" required></label>
+<label>Sync passcode (same on both phones)<input id="cCode" type="password" autocomplete="off" required></label>
+<button class="pri" id="cBtn">Connect</button></form>
+<div class="row" id="cOn" hidden><button type="button" class="pri" id="cNow">Sync now</button><button type="button" id="cOff">Disconnect this phone</button></div></div>
+<form class="card" id="pcForm"><h2>Change passcode</h2>
+<label>Current passcode<input type="password" id="pcOld" autocomplete="off" required></label>
+<label>New passcode<input type="password" id="pcNew" autocomplete="off" required></label>
+<label>Type the new one again<input type="password" id="pcNew2" autocomplete="off" required></label>
+<p class="mute">At least 8 characters. Files saved earlier still open with the old passcode.</p>
+<button class="pri" id="pcBtn">Change passcode</button></form>
+</section>
+</div>
+<div id="msg" role="status" hidden></div>
+</main>
+<dialog id="dlg">
+<h2 id="dTitle"></h2><p class="mute" id="dDesc"></p>
+<form id="dForm">
+<label>Category<select id="dCat"></select></label>
+<label>Remark<input id="dRem" maxlength="200" placeholder="What was it for?"></label>
+<p class="mute" id="dVoice"></p>
+<div class="row"><button class="pri">Save</button><button type="button" id="dMic" hidden>🎤 Speak</button><button type="button" id="dDel" class="out">Delete</button><button type="button" id="dClose">Close</button></div>
+</form>
+</dialog>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), ITER=600000, enc=new TextEncoder(), dec=new TextDecoder();
+let col=null, key=null, vault=null, stored=new Map(), accounts=new Map(), txs=new Map(), editTx=null, editAc=null, idle=null, msgTimer=null, armed=null, shownIds=[], mic=null, rowId=null, sheet=null;
+const CATS=['Food & groceries','Rent','Household','Bills','Travel','Shopping','Health','Education','Salary','Business','Investment','Loan / EMI','Transfer (own account)','Cash withdrawal','Interest income','Dividend','Refund','Insurance premium','Donation','Tax paid','Home loan','Gift / family','Other'];
+['dCat','fCat'].forEach(i=>{$(i).add(new Option(i==='fCat'?'All categories':'No category',''));CATS.forEach(c=>$(i).add(new Option(c)))});
+const isOwn=t=>t.type==='transfer'||t.cat==='Transfer (own account)';
+
+const b64=u=>{let s='';new Uint8Array(u).forEach(c=>s+=String.fromCharCode(c));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const bits=async(pw,salt,iter)=>{
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,256));
+};
+const toKey=raw=>crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+const derive=async(pw,salt,iter)=>toKey(await bits(pw,salt,iter));
+// The document id is bound to the ciphertext so records cannot be swapped.
+const seal=async(k,id,obj)=>{const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},k,enc.encode(JSON.stringify(obj)));
+  return {iv:b64(iv),ct:b64(ct)}};
+const open=async(k,id,d)=>JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv),additionalData:enc.encode(id)},k,unb64(d.ct))));
+
+const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('msg').hidden=true,4000)};
+const money=p=>(p<0?'-':'')+'₹'+(Math.abs(p)/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const newId=p=>p+'_'+b64(crypto.getRandomValues(new Uint8Array(9))).replace(/\//g,'-');
+const accName=id=>{const a=accounts.get(id);return a?a.bank+(a.num?' ••'+a.num.slice(-4):''):'Unknown'};
+
+async function save(id,obj,keepTime){
+  await put(id,obj,keepTime);dirty.add(id);queueSync();
+}
+async function put(id,obj,keepTime){
+  if(!keepTime)obj={...obj,u:Date.now()};
+  const sealed=await seal(key,id,obj);
+  await col.doc(id).set(sealed); stored.set(id,sealed);
+  const map=id[0]==='a'?accounts:txs;if(obj.del)map.delete(id);else map.set(id,obj);
+}
+// A deletion is kept as a marker so that it reaches the other phone.
+async function remove(id){await save(id,{del:true})}
+
+// Two-tap confirmation (browser confirm() is unavailable here).
+function sure(btn){
+  if(armed===btn){armed=null;btn.textContent=btn.dataset.label;return true}
+  btn.dataset.label=btn.dataset.label||btn.textContent;armed=btn;btn.textContent='Tap again to delete';setTimeout(()=>{if(armed===btn){armed=null;btn.textContent=btn.dataset.label}},3000);return false;
+}
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function item(title,sub,right,cls,onclick){
+  const b=el('button',null,'item');b.type='button';const l=el('span');l.append(el('span',title),el('small',sub));
+  b.append(l,el('b',right,cls));b.onclick=onclick;return b;
+}
+function table(heads){
+  const wrap=el('div',null,'scroll'),t=el('table'),hr=t.createTHead().insertRow();
+  heads.forEach(h=>hr.append(el('th',h)));const body=t.createTBody();wrap.append(t);return {wrap,body};
+}
+function options(sel,first){
+  const keep=sel.value;sel.replaceChildren();
+  if(first)sel.add(new Option(first,''));
+  accounts.forEach((a,id)=>sel.add(new Option(accName(id),id)));
+  if([...sel.options].some(o=>o.value===keep))sel.value=keep;
+}
+function balances(){
+  const b=new Map();accounts.forEach((a,id)=>b.set(id,0));
+  txs.forEach(t=>{const add=(id,v)=>b.has(id)&&b.set(id,b.get(id)+v);
+    if(t.type==='in')add(t.acc,t.amt);else add(t.acc,-t.amt);
+    if(t.type==='transfer')add(t.to,t.amt)});
+  return b;
+}
+/* Insights: where the money went. Own-account transfers are left out. */
+function inPick(t){const v=$('inPeriod').value;if(!v)return true;
+  if(v[0]!=='y')return t.date.startsWith(v);
+  const y=+v.slice(1),m=t.date.slice(0,7);return m>=y+'-04'&&m<=(y+1)+'-03'}
+function showInHistory(q,cat){
+  const have=[...new Set([...txs.values()].filter(inPick).map(t=>t.date.slice(0,7)))].sort();
+  render();
+  $('q').value=q;$('fCat').value=cat;$('fAcc').value='';$('fTodo').checked=false;
+  $('fFrom').value=$('inPeriod').value?have[0]||'':'';$('fTo').value=$('inPeriod').value?have[have.length-1]||'':'';
+  render();document.querySelector('[data-tab=tx]').click();$('hist').scrollIntoView();
+}
+function renderInsights(){
+  const sel=$('inPeriod'),keep=sel.value;
+  const months=[...new Set([...txs.values()].map(t=>t.date.slice(0,7)))].sort().reverse();
+  const name=k=>new Date(k+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'});
+  const years=[...new Set(months.map(k=>+k.slice(0,4)-(+k.slice(5)<4?1:0)))];
+  sel.replaceChildren(new Option('All time',''),...years.map(y=>new Option('FY '+y+'-'+String(y+1).slice(2),'y'+y)),...months.map(k=>new Option(name(k),k)));
+  sel.value=[...sel.options].some(o=>o.value===keep)?keep:'';
+  const list=[...txs.values()].filter(t=>inPick(t)&&!isOwn(t)&&t.type!=='transfer');
+  const out=list.filter(t=>t.type==='out'),inn=list.filter(t=>t.type==='in'),sum=a=>a.reduce((n,t)=>n+t.amt,0);
+  if(!list.length){$('ins').replaceChildren(el('p','Nothing to analyse yet.','mute'));return}
+  const card=(title,...kids)=>{const c=el('div',null,'card');c.append(el('h2',title),...kids);return c};
+  const by=(a,key)=>{const m=new Map();a.forEach(t=>{const k=key(t),v=m.get(k)||{amt:0,n:0};v.amt+=t.amt;v.n++;m.set(k,v)});return [...m]};
+  const top=a=>a.sort((x,y)=>y[1].amt-x[1].amt);
+  const bars=(rows,total,max,tap)=>rows.map(([k,v,label])=>{
+    const b=el(tap?'button':'div',null,'bar');if(tap){b.type='button';b.onclick=()=>tap(k)}
+    const line=el('span');line.append(el('em',label||k),el('b',money(v.amt)));
+    const bar=el('i');bar.style.width=(100*v.amt/(max||1))+'%';
+    b.append(line,bar,el('small',(total?Math.round(100*v.amt/total)+'% · ':'')+v.n+(v.n===1?' entry':' entries'),'mute'));
+    return b});
+  const spent=sum(out),got=sum(inn),count=new Set(list.map(t=>t.date.slice(0,7))).size;
+  const stats=el('div',null,'stats');
+  [['Spent',money(spent)],['Received',money(got)],[got>=spent?'Saved':'Spent more than received',money(Math.abs(got-spent))],['Average spend a month',money(Math.round(spent/count))]]
+    .forEach(([k,v])=>{const d=el('div');d.append(el('span',k,'mute'),el('b',v));stats.append(d)});
+  const cards=[card('Summary',stats)];
+  const cats=top(by(out,t=>t.cat||'No category'));
+  const none=cats.find(c=>c[0]==='No category');
+  const kids=bars(cats,spent,cats[0]&&cats[0][1].amt,k=>k==='No category'?document.querySelector('[data-tab=rv]').click():showInHistory('',k));
+  if(none){const p=el('p',Math.round(100*none[1].amt/spent)+'% of spending has no category yet. Use Review to make this accurate.','mute');kids.unshift(p)}
+  if(out.length)cards.push(card('Where your money went',...kids));
+  const payees=(a,title,total)=>{const r=top(by(a,t=>payee(t.desc)||String(t.desc||'').slice(0,30)||'No bank details')).slice(0,10);
+    if(r.length)cards.push(card(title,...bars(r,total,r[0][1].amt,k=>showInHistory(k==='No bank details'?'':k,''))))};
+  payees(out,'Top 10 you paid',spent);
+  payees(inn,'Top 10 who paid you',got);
+  if(out.length){
+    const big=[...out].sort((a,b)=>b.amt-a.amt).slice(0,5).map(t=>{const r=el('div',null,'item'),d=el('div');d.append(el('span',t.rem||payee(t.desc)||'No remark'),el('small',t.date+' · '+accName(t.acc)));r.append(d,el('b',money(t.amt)));return r});
+    cards.push(card('5 biggest payments',...big));
+    const m=by(out,t=>t.date.slice(0,7)).sort((a,b)=>b[0].localeCompare(a[0])).map(([k,v])=>[k,v,name(k)]);
+    if(m.length>1)cards.push(card('Spending by month',...bars(m,0,Math.max(...m.map(x=>x[1].amt)))));
+    const acc=top(by(out,t=>accName(t.acc)));
+    if(acc.length>1)cards.push(card('Spending by account',...bars(acc,spent,acc[0][1].amt)));
+  }
+  $('ins').replaceChildren(...cards);
+}
+function render(){
+  renderInsights();
+  const bal=balances();
+  $('total').textContent=money([...bal.values()].reduce((s,v)=>s+v,0));
+  options($('imAcc'));options($('fAcc'),'All accounts');
+  const q=$('q').value.trim().toLowerCase(), f=$('fAcc').value, todo=$('fTodo').checked;
+  const sums=new Map();
+  txs.forEach(t=>{
+    if(f&&t.acc!==f&&t.to!==f)return;
+    const k=t.date.slice(0,7),s=sums.get(k)||{in:0,out:0};sums.set(k,s);
+    if(!isOwn(t)&&t.type!=='transfer')s[t.type]+=t.amt;
+  });
+  const keys=[...sums.keys()].sort().reverse();
+  const label=k=>new Date(k+'-01T00:00:00Z').toLocaleDateString('en-IN',{month:'short',year:'numeric',timeZone:'UTC'});
+  const fill=(sel,first,list)=>{const keep=sel.value;sel.replaceChildren(new Option(first,''),...list.map(([v,n])=>new Option(n,v)));sel.value=list.some(([v])=>v===keep)?keep:''};
+  const months=keys.map(k=>[k,label(k)]);
+  fill($('fFrom'),'From: start',months);fill($('fTo'),'To: latest',months);
+  let from=$('fFrom').value,to=$('fTo').value;if(from&&to&&from>to)[from,to]=[to,from];
+  const inPeriod=d=>{const m=d.slice(0,7);return (!from||m>=from)&&(!to||m<=to)};
+  const shown=from&&from===to?from:keys[0];
+  $('month').textContent=shown?label(shown)+': in '+money(sums.get(shown).in)+' · out '+money(sums.get(shown).out):'';
+  if(keys.length){
+    const mt=table(['Month','In','Out','Net']);
+    keys.forEach(k=>{const s=sums.get(k),tr=mt.body.insertRow();tr.tabIndex=0;
+      [[label(k)],[money(s.in),'num in'],[money(s.out),'num out'],[money(s.in-s.out),'num']].forEach(([v,c])=>{const td=tr.insertCell();td.textContent=v;if(c)td.className=c});
+      tr.onclick=()=>{$('fFrom').value=$('fTo').value=k;render();$('hist').scrollIntoView()};
+      tr.onkeydown=e=>{if(e.key==='Enter')tr.onclick()};
+    });
+    $('months').replaceChildren(mt.wrap);
+  }else $('months').replaceChildren(el('p','Nothing imported yet.','mute'));
+  const rows=[...txs].filter(([,t])=>(!q||[t.rem,t.desc,t.cat,payee(t.desc)].join(' ').toLowerCase().includes(q))&&(!f||t.acc===f||t.to===f)&&(!todo||!t.rem)&&inPeriod(t.date)&&(!$('fCat').value||t.cat===$('fCat').value)).sort((a,b)=>b[1].date.localeCompare(a[1].date)||b[1].at-a[1].at);
+  const missing=[...txs.values()].filter(t=>!t.rem).length;
+  $('remind').hidden=!missing;
+  $('remindText').textContent=missing+(missing===1?' transaction has':' transactions have')+' no remark.';
+  shownIds=rows.map(([id])=>id);
+  const cats=new Map();rows.forEach(([,t])=>{if(t.type==='transfer')return;const c=t.cat||'No category',v=cats.get(c)||{in:0,out:0};v[t.type]+=t.amt;cats.set(c,v)});
+  const ct=table(['Category','Received','Paid']);
+  [...cats].sort().forEach(([c,v])=>{const tr=ct.body.insertRow();[[c],[money(v.in),'num in'],[money(v.out),'num out']].forEach(([x,k])=>{const td=tr.insertCell();td.textContent=x;if(k)td.className=k})});
+  $('catSum').replaceChildren(ct.wrap);
+  let got=0,paid=0;rows.forEach(([,t])=>{if(t.type==='in')got+=t.amt;else if(t.type==='out')paid+=t.amt});
+  $('found').textContent=rows.length?rows.length+(rows.length===1?' entry':' entries')+' shown: received '+money(got)+' · paid '+money(paid)+' · net '+money(got-paid):'';
+  if(rows.length){
+    const tb=table(['Date','Remark','Category','Debit','Credit','Account','Bank details']);
+    rows.forEach(([id,t])=>{
+      const tr=tb.body.insertRow();tr.tabIndex=0;
+      const tr_=t.type==='transfer';
+      [[t.date],[t.rem||'＋ add','wrap'],[t.cat||''],[t.type!=='in'?money(t.amt):'','num out'],[t.type!=='out'?money(t.amt):'','num in'],
+       [accName(t.acc)+(tr_?' → '+accName(t.to):'')],[t.desc||'','wrap']].forEach(([v,c])=>{const td=tr.insertCell();td.textContent=v;if(c)td.className=c});
+      tr.onclick=()=>openRow(id);tr.onkeydown=e=>{if(e.key==='Enter')openRow(id)};
+    });
+    const box=$('list').querySelector('.scroll'),x=box?box.scrollLeft:0,y=box?box.scrollTop:0;
+    $('list').replaceChildren(tb.wrap);tb.wrap.scrollLeft=x;tb.wrap.scrollTop=y;
+  }else $('list').replaceChildren(el('p',accounts.size?'No transactions yet. Add them from the Import tab.':'Add your first account in the Accounts tab.','mute'));
+  renderReview();
+  $('accList').replaceChildren(...[...accounts].map(([id,a])=>item(accName(id),a.num||'No account number',money(bal.get(id)),'',()=>startAc(id))));
+  if(!accounts.size)$('accList').append(el('p','No accounts yet.','mute'));
+}
+
+function resetAc(){editAc=null;$('acForm').reset();$('acTitle').textContent='Add account';$('acCancel').hidden=$('acDel').hidden=$('acClear').hidden=true}
+function startAc(id){const a=accounts.get(id);editAc=id;$('aBank').value=a.bank;$('aNum').value=a.num;
+  $('acTitle').textContent='Edit account';$('acCancel').hidden=$('acDel').hidden=$('acClear').hidden=false;$('acForm').scrollIntoView()}
+
+// Disables the button while saving and reports failures.
+async function busy(btn,fn){if(btn.disabled)return;btn.disabled=true;
+  try{await fn()}catch(e){say(e&&e.code==='quota_exceeded'?'Storage is full.':'That did not work. Please try again.')}
+  btn.disabled=false}
+
+$('q').oninput=render;$('fAcc').onchange=render;$('fFrom').onchange=$('fTo').onchange=render;
+$('inPeriod').onchange=renderInsights;
+$('fCat').onchange=render;$('fTodo').onchange=render;
+$('acCancel').onclick=resetAc;
+$('exportNow').onclick=()=>exportCsv(shownIds.map(id=>txs.get(id)).filter(Boolean));
+$('remindShow').onclick=()=>{$('q').value='';$('fAcc').value='';$('fFrom').value=$('fTo').value='';$('fCat').value='';$('fTodo').checked=true;render()};
+$('acForm').onsubmit=e=>{e.preventDefault();busy($('acForm').querySelector('.pri'),async()=>{
+  const bank=$('aBank').value.trim();if(!bank)return say('Enter the bank name.');
+  await save(editAc||newId('a'),{bank,num:$('aNum').value.trim()});
+  resetAc();render();say('Saved')})};
+$('acClear').onclick=()=>{if(sure($('acClear')))busy($('acClear'),async()=>{
+  const ids=[...txs].filter(([,t])=>t.acc===editAc||t.to===editAc).map(([id])=>id);let n=0;
+  for(const id of ids){if(!key)return;await retry(()=>remove(id));n++;touch()}
+  render();say(n+' transactions deleted')})};
+$('acDel').onclick=()=>{
+  if([...txs.values()].some(t=>t.acc===editAc||t.to===editAc))return say('This account has transactions. Delete those first.');
+  if(sure($('acDel')))busy($('acDel'),async()=>{await remove(editAc);resetAc();render()})};
+
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  document.querySelectorAll('[data-view]').forEach(v=>v.hidden=v.dataset.view!==b.dataset.tab)});
+
+/* Suggested remarks, worked out on this phone from the bank details */
+const drafts=new Map();let rvShown=15;
+const SKIP=/^(UPI|DR|CR|NEFT|IMPS|RTGS|POS|ECOM|TO|BY|FROM|TRANSFER|TXN|REF|PAYMENT|PAY|MB|IB|INB|ACH|NACH|ECS|MMT|BIL|ONL|MOB|TFR|SENT|RECEIVED|PAID)$/;
+function payee(desc){
+  for(const part of String(desc||'').toUpperCase().split(/[\/\-|:*_]+/)){
+    const words=part.replace(/\S*@\S*/g,' ').split(/[^A-Z0-9&]+/).filter(w=>w&&!/\d/.test(w)&&!SKIP.test(w));
+    const name=words.join(' ').trim();if(name.length>=3)return name.slice(0,30);
+  }
+  // No clean name: use the letters of a UPI ID or a name with numbers in it. Bank codes (IFSC) are not names.
+  for(const part of String(desc||'').toUpperCase().split(/[\/\-|:*_]+/)){
+    if(/^\s*[A-Z]{4}0[A-Z0-9]{6}\s*$/.test(part))continue;
+    const name=part.split('@')[0].split(/[^A-Z&]+/).filter(w=>w.length>1&&!SKIP.test(w)).join(' ');
+    if(name.length>=3)return name.slice(0,30);
+  }
+  return '';
+}
+const RULES=[[/INCOME ?TAX|CBDT|ADVANCE TAX/,'Tax paid','Income tax payment'],[/\bINT\.? ?(PD|CR|PAID|COLL)|INTEREST/,'Interest income','Bank interest'],
+  [/DIVIDEND|\bDIV\b/,'Dividend','Dividend'],[/\bLIC\b|INSURANCE/,'Insurance premium','Insurance premium'],[/SWIGGY|ZOMATO|BLINKIT|ZEPTO|BIGBASKET|GROCER|KIRANA|DAIRY|RESTAURANT|HOTEL|CAFE/,'Food & groceries','Food and groceries'],
+  [/\bRENT\b/,'Rent','Rent'],[/ELECTRIC|MSEB|MSEDCL|RECHARGE|AIRTEL|\bJIO\b|VODAFONE|BROADBAND|\bGAS\b|WATER BILL|BILLDESK/,'Bills','Bill payment'],
+  [/UBER|\bOLA\b|RAPIDO|IRCTC|REDBUS|PETROL|FUEL|FASTAG|METRO/,'Travel','Travel'],[/AMAZON|FLIPKART|MYNTRA|MEESHO|AJIO|DMART/,'Shopping','Shopping'],
+  [/HOSPITAL|PHARMA|MEDICAL|CLINIC|APOLLO/,'Health','Medical'],[/SCHOOL|COLLEGE|TUITION|UDEMY/,'Education','Education fee'],
+  [/SALARY/,'Salary','Salary'],[/ZERODHA|GROWW|MUTUAL|\bSIP\b|\bPPF\b/,'Investment','Investment'],[/\bEMI\b|\bLOAN\b/,'Loan / EMI','Loan EMI'],
+  [/\bATM\b|CASH W|\bNWD\b|\bATW\b/,'Cash withdrawal','Cash withdrawal']];
+function groups(){
+  const learned=new Map();
+  [...txs.values()].filter(t=>t.rem&&payee(t.desc)).sort((a,b)=>(a.u||0)-(b.u||0)).forEach(t=>learned.set(t.type+'|'+payee(t.desc),t));
+  const out=new Map();
+  txs.forEach((t,id)=>{
+    if(t.rem)return;
+    const name=payee(t.desc),k=name?t.type+'|'+name:id;
+    if(!out.has(k)){
+      const old=learned.get(k),rule=RULES.find(r=>r[0].test(String(t.desc||'').toUpperCase()));
+      out.set(k,{name:name||t.desc||'No bank details',type:t.type,ids:[],total:0,
+        rem:old?old.rem:rule?rule[2]:name?(t.type==='in'?'Received from ':'Paid to ')+name:'',
+        cat:old?old.cat:rule?rule[1]:''});
+    }
+    const g=out.get(k);g.ids.push(id);g.total+=t.amt;
+  });
+  return [...out].sort((a,b)=>b[1].ids.length-a[1].ids.length||b[1].total-a[1].total);
+}
+function renderReview(){
+  const all=groups(),left=all.reduce((n,[,g])=>n+g.ids.length,0);
+  $('rvCount').textContent=left?left+' entries to review in '+all.length+' groups.':'Every entry has a remark.';
+  $('rvList').replaceChildren(...all.slice(0,rvShown).map(([k,g])=>{
+    const d=drafts.get(k)||{rem:g.rem,cat:g.cat,off:new Set()};drafts.set(k,d);
+    const card=el('div',null,'card');
+    card.append(el('h2',g.name),el('p',g.ids.length+(g.ids.length===1?' entry · ':' entries · ')+(g.type==='in'?'in ':'out ')+money(g.total),'mute'));
+    const rl=el('label','Remark'),ri=el('input');ri.maxLength=200;ri.value=d.rem;ri.oninput=()=>d.rem=ri.value;rl.append(ri);
+    const cl=el('label','Category'),cs=el('select');cs.add(new Option('No category',''));CATS.forEach(c=>cs.add(new Option(c)));cs.value=d.cat||'';cs.onchange=()=>d.cat=cs.value;cl.append(cs);
+    const det=el('details');det.append(el('summary','See entries (untick any that differ)'));
+    det.ontoggle=()=>{if(!det.open||det.dataset.done)return;det.dataset.done=1;
+      g.ids.forEach(id=>{const t=txs.get(id),l=el('label',null,'check'),c=el('input');c.type='checkbox';c.checked=!d.off.has(id);
+        c.onchange=()=>{c.checked?d.off.delete(id):d.off.add(id);label()};
+        l.append(c,el('span',t.date+' · '+money(t.amt)+' · '+(t.desc||accName(t.acc))));det.append(l)})};
+    const ok=el('button',null,'pri');ok.type='button';
+    const chosen=()=>g.ids.filter(id=>!d.off.has(id));
+    const label=()=>{const n=chosen().length;ok.textContent='✓ Confirm '+n;ok.disabled=!n};label();
+    ok.onclick=()=>busy(ok,async()=>{
+      const rem=d.rem.trim();if(!rem)return say('Type a remark first.');
+      let n=0;
+      for(const id of chosen()){if(!key)return;const t=txs.get(id);if(!t||t.rem)continue;
+        await retry(()=>save(id,{...t,rem,cat:d.cat||''}));n++;touch();ok.textContent='Saving '+n}
+      drafts.delete(k);render();say(n+' entries confirmed');
+    });
+    card.append(rl,cl,det,ok);return card;
+  }));
+  $('rvMore').hidden=all.length<=rvShown;
+}
+$('rvMore').onclick=()=>{rvShown+=15;renderReview()};
+
+/* Row editor with voice */
+const stopMic=()=>mic&&mic.active()?mic.stop().catch(()=>{}):Promise.resolve();
+function openRow(id){
+  const t=txs.get(id);rowId=id;
+  $('dTitle').textContent=(t.type==='in'?'+':t.type==='out'?'−':'⇄ ')+money(t.amt)+' · '+t.date;
+  $('dDesc').textContent=t.desc||accName(t.acc);$('dCat').value=t.cat||'';$('dRem').value=t.rem;
+  $('dMic').hidden=!mic;$('dVoice').textContent=mic?'':'To speak your remark, tap the remark box, then the 🎤 on your phone keyboard.';
+  armed=null;$('dDel').textContent='Delete';
+  $('dlg').showModal();
+}
+const closeRow=()=>{stopMic();if($('dlg').open)$('dlg').close()};
+$('dClose').onclick=closeRow;$('dlg').oncancel=()=>stopMic();
+$('dDel').onclick=()=>{if(sure($('dDel')))busy($('dDel'),async()=>{await remove(rowId);closeRow();render()})};
+$('dForm').onsubmit=e=>{e.preventDefault();busy($('dForm').querySelector('.pri'),async()=>{
+  await stopMic();
+  await save(rowId,{...txs.get(rowId),rem:$('dRem').value.trim(),cat:$('dCat').value});
+  closeRow();render();say('Saved')})};
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(Speech){
+  let rec=null,on=false;
+  const idleMic=()=>{on=false;$('dMic').textContent='🎤 Speak'};
+  mic={active:()=>on,stop:async()=>{if(rec)rec.abort();idleMic()},
+    start:async()=>{
+      rec=new Speech();rec.lang='en-IN';rec.interimResults=true;
+      const r=$('dRem'),before=r.value;let heard=false,failed=false;
+      rec.onresult=e=>{if(!$('dlg').open)return;heard=true;const t=[...e.results].map(x=>x[0].transcript).join('');r.value=(before?before+' '+t:t).slice(0,200);touch()};
+      rec.onerror=e=>{failed=true;$('dVoice').textContent=({'not-allowed':'Microphone is blocked. Allow it for this app in Chrome site settings.','network':'Voice typing needs internet.','no-speech':'Nothing was heard. Tap Speak and try again.','audio-capture':'No microphone was found.'}[e.error]||'Voice failed ('+e.error+'). Use the 🎤 on your keyboard.')};
+      rec.onend=()=>{idleMic();if(!failed)$('dVoice').textContent=heard?'Check the text, then tap Save.':'Nothing was heard. Tap Speak and try again.'};
+      rec.start();on=true;$('dMic').textContent='⏹ Stop';$('dVoice').textContent='Listening…';
+    }};
+}
+$('dMic').onclick=()=>{
+  if(mic.active()){stopMic();return}
+  mic.start().catch(()=>{$('dVoice').textContent='Voice did not start. Use the 🎤 on your keyboard.'});
+};
+/* Statement import */
+function parseCSV(text){
+  const head=text.split('\n').slice(0,30).join('\n');
+  const delim=[',','\t',';','|'].map(d=>[d,head.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[];let row=[],v='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){v+='"';i++}else q=false}else v+=c}
+    else if(c==='"'&&!v.trim()){q=true;v=''}
+    else if(c===delim){row.push(v);v=''}
+    else if(c==='\n'){row.push(v);rows.push(row);row=[];v=''}
+    else if(c!=='\r')v+=c}
+  row.push(v);rows.push(row);return rows;
+}
+// Excel files are parsed inside a throwaway worker, away from your unlocked data.
+function parseExcel(buf){
+  const code="importScripts('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');onmessage=e=>{try{const w=XLSX.read(e.data,{type:'array'});postMessage({rows:XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,raw:true,defval:''})})}catch(x){postMessage({error:String(x.message||x)})}}";
+  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),w=new Worker(url);
+  return new Promise((ok,no)=>{
+    const end=()=>{w.terminate();URL.revokeObjectURL(url);clearTimeout(t)};
+    const t=setTimeout(()=>{end();no(new Error('timeout'))},30000);
+    w.onmessage=e=>{end();e.data.error?no(new Error(e.data.error)):ok(e.data.rows)};
+    w.onerror=()=>{end();no(new Error('reader'))};
+    w.postMessage(buf);
+  });
+}
+const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function toDate(v){
+  let y,m,d,x;
+  if(typeof v==='number'){if(v<20000||v>80000)return '';return new Date(Math.round((Math.floor(v)-25569)*864e5)).toISOString().slice(0,10)}
+  const s=String(v).trim().replace(/^'/,'');
+  if(x=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/)){[,y,m,d]=x}
+  else if(x=s.match(/^(\d{1,2})[-\/. ](\d{1,2}|[A-Za-z]{3,9})[-\/. ,]+(\d{4}|\d{2})(?!\d)/)){
+    [,d,m,y]=x;if(isNaN(m))m=MONTHS.indexOf(m.slice(0,3).toLowerCase())+1;if(y.length===2)y='20'+y}
+  else return '';
+  const dt=new Date(Date.UTC(+y,m-1,+d));
+  return dt.getUTCMonth()===m-1&&dt.getUTCDate()===+d?dt.toISOString().slice(0,10):'';
+}
+// Returns signed paise, or 0 when the cell has no amount.
+function toPaise(v){
+  if(typeof v==='number')return Math.round(v*100);
+  const s=String(v);const n=parseFloat(s.replace(/₹|INR|Rs\.?|,|\s|\(|\)|cr\.?|dr\.?/gi,''));
+  if(!isFinite(n))return 0;
+  return Math.round(n*100)*(/^\s*\(.*\)\s*$|dr\.?\s*$/i.test(s)?-1:1);
+}
+const MAPS={mDate:[/^(txn|tran|transaction)\.? ?date/,/date/],mDesc:[/narration|particular|description|details/,/remark/],
+  mDeb:[/debit|withdraw|^dr\.?( |$|amount)/],mCred:[/credit|deposit|^cr\.?( |$|amount)/],mAmt:[/^(txn |transaction )?amount/],mType:[/^(dr ?\/ ?cr|cr ?\/ ?dr|type|debit ?\/ ?credit)/]};
+const norm=h=>String(h).trim().toLowerCase().replace(/\s+/g,' ');
+function findHeader(rows){
+  return rows.findIndex(r=>{const h=r.map(norm);return h.some(c=>c.length<40&&/date/.test(c))&&h.some(c=>c.length<40&&/debit|credit|withdraw|deposit|amount/.test(c))});
+}
+function parsed(){
+  const c=id=>$(id).value===''?-1:+$(id).value, iD=c('mDate'),iN=c('mDesc'),iW=c('mDeb'),iC=c('mCred'),iA=c('mAmt'),iT=c('mType');
+  const out=[];let skipped=0,flipped=0,unmatched=0;const iB=sheet.bal;
+  for(const r of sheet.rows){
+    const date=iD<0?'':toDate(r[iD]??'');let v=0;
+    if(date){
+      const deb=iW<0?0:Math.abs(toPaise(r[iW]??'')),cred=iC<0?0:Math.abs(toPaise(r[iC]??''));
+      if(deb&&!cred)v=-deb;else if(cred&&!deb)v=cred;
+      else if(!deb&&!cred&&iA>=0){v=toPaise(r[iA]??'');
+        if(iT>=0){const k=norm(r[iT]??'');if(/^d/.test(k))v=-Math.abs(v);else if(/^c/.test(k))v=Math.abs(v);else v=0}}
+    }
+    const desc=iN<0?'':String(r[iN]??'').trim().slice(0,300);
+    const summary=/^(opening|closing) balance|^(grand )?total\b|^b\/f\b|^brought forward|^carried forward/i.test(desc);
+    const bal=iB<0||String(r[iB]??'').trim()===''?null:toPaise(r[iB]);
+    if(date&&v&&!summary)out.push({date,type:v<0?'out':'in',amt:Math.abs(v),desc,bal});
+    else if(r.some(x=>String(x).trim()))skipped++;
+  }
+  // Banks list oldest or newest first: pick whichever order agrees with the balances.
+  const change=(i,step)=>{const a=out[i],b=out[i-step];return a.bal===null||!b||b.bal===null?null:a.bal-b.bal};
+  const score=step=>out.filter((t,i)=>{const d=change(i,step);return d!==null&&Math.abs(d)===t.amt}).length;
+  const step=score(1)>=score(-1)?1:-1;
+  if(score(step)>out.length/2){
+    const fixes=out.map((t,i)=>change(i,step));
+    out.forEach((t,i)=>{const d=fixes[i];if(d===null)return;
+      if(Math.abs(d)!==t.amt){unmatched++;return}
+      const type=d<0?'out':'in';if(type!==t.type){t.type=type;flipped++}});
+  }
+  out.forEach(t=>delete t.bal);
+  return {out,skipped,flipped,unmatched};
+}
+// Skip rows already recorded. Counts matter: two identical payments stay two.
+function fresh(list,acc){
+  const have=new Map(),k=(t,desc)=>[t.date,t.type,t.amt,desc].join('|');
+  txs.forEach(t=>{
+    let type=t.type;if(t.type==='transfer'){type=t.acc===acc?'out':'in';if(t.acc!==acc&&t.to!==acc)return}else if(t.acc!==acc)return;
+    const key=k({...t,type},t.desc||'');have.set(key,(have.get(key)||0)+1)});
+  return list.filter(t=>{for(const key of [k(t,t.desc),k(t,'')]){const n=have.get(key);if(n){have.set(key,n-1);return false}}return true});
+}
+function preview(){
+  const {out,skipped,flipped,unmatched}=parsed(),acc=$('imAcc').value,add=fresh(out,acc);
+  const tb=table(['Date','Debit','Credit','Details']);
+  add.slice(0,8).forEach(t=>{const tr=tb.body.insertRow();[t.date,t.type==='out'?money(t.amt):'',t.type==='in'?money(t.amt):'',t.desc].forEach(v=>tr.insertCell().textContent=v)});
+  $('imPrev').replaceChildren(tb.wrap);
+  $('imInfo').textContent=add.length+' new · '+(out.length-add.length)+' already recorded · '+skipped+' non-transaction lines ignored. Dates are read as day/month/year.';
+  const sum=k=>money(out.reduce((n,t)=>n+(t.type===k?t.amt:0),0));
+  $('imInfo').textContent+=' File totals: in '+sum('in')+', out '+sum('out')+'. Compare these with your statement before importing.'+(flipped?' '+flipped+' rows corrected using the balance column.':'')+(unmatched?' '+unmatched+' rows do not match the balance; please check them.':'');
+  $('imGo').textContent='Import '+add.length;$('imGo').disabled=!add.length||!acc;
+}
+function clearImport(){sheet=null;$('imFile').value='';$('imMap').hidden=true;$('imPrev').replaceChildren();$('imInfo').textContent=''}
+$('imFile').onchange=async()=>{
+  const f=$('imFile').files[0];$('imMap').hidden=true;sheet=null;if(!f)return;
+  if(!$('imAcc').value){$('imFile').value='';return say('Add the account first, in the Accounts tab.')}
+  say('Reading file…');let rows;
+  try{
+    const buf=await f.arrayBuffer(),b=new Uint8Array(buf.slice(0,4));
+    const binary=(b[0]===0x50&&b[1]===0x4b)||(b[0]===0xd0&&b[1]===0xcf);
+    const text=binary?'':dec.decode(buf);
+    if(text.startsWith('%PDF'))return say('PDF is not supported. Download Excel or CSV from your bank.');
+    rows=binary||/^\s*</.test(text)?await parseExcel(buf):parseCSV(text);
+  }catch(e){return say('Could not read this file. If it has a password, save an unprotected copy, or download CSV.')}
+  if(!key)return;
+  const h=findHeader(rows);if(h<0)return say('No date and amount headings found in this file.');
+  sheet={rows:rows.slice(h+1),bal:Array.from(rows[h],norm).findIndex(n=>/balance/.test(n))};
+  const heads=Array.from(rows[h],norm);
+  for(const [id,res] of Object.entries(MAPS)){
+    const sel=$(id);sel.replaceChildren(new Option('— none —',''));
+    heads.forEach((n,i)=>sel.add(new Option(rows[h][i]||'Column '+(i+1),i)));
+    let hit=-1;for(const re of res){hit=heads.findIndex(n=>re.test(n));if(hit>=0)break}
+    sel.value=hit<0?'':String(hit);
+  }
+  $('imMap').hidden=false;preview();
+};
+['mDate','mDesc','mDeb','mCred','mAmt','mType','imAcc'].forEach(i=>$(i).onchange=()=>sheet&&preview());
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+$('imGo').onclick=()=>busy($('imGo'),async()=>{
+  const acc=$('imAcc').value,add=fresh(parsed().out,acc),at=Date.now();let done=0;
+  try{
+    for(let i=0;i<add.length;i++){
+      if(!key)return;touch();
+      const id=newId('t'),obj={...add[i],acc,to:'',rem:'',cat:'',at:at-i};
+      for(let n=0;;n++){try{await save(id,obj);break}catch(e){if(n>=5||!['resource_exhausted','unavailable'].includes(e.code))throw e;await wait(1000*(n+1))}}
+      done++;$('imGo').textContent='Saving '+done+' of '+add.length;
+    }
+  }catch(e){preview();render();return say('Stopped after '+done+' rows. Tap Import again to continue.')}
+  clearImport();render();say('Imported '+done+' transactions');document.querySelector('[data-tab=tx]').click();
+});
+
+function download(filename,data){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);say('Saved to Downloads');
+}
+$('bkSave').onclick=()=>download('khata-sync-'+today()+'.json',JSON.stringify({app:'khata',vault,items:Object.fromEntries(stored)}));
+$('bkLoad').onclick=()=>busy($('bkLoad'),async()=>{
+  const f=$('bkFile').files[0];if(!f||!$('bkPw').value)return say('Choose a file and enter its passcode.');
+  let out=[];
+  try{const b=JSON.parse(await f.text());const k=await derive($('bkPw').value,unb64(b.vault.salt),b.vault.iter);
+    await open(k,'vault',b.vault.check);
+    for(const [id,d] of Object.entries(b.items))out.push([id,await open(k,id,d)]);
+  }catch(e){return say('Wrong passcode or not a backup file.')}
+  let n=0;
+  for(const [id,obj] of out){
+    if(!key)return;
+    const mine=stored.has(id)?await open(key,id,stored.get(id)):null;
+    if($('bkUndo').checked&&mine&&mine.del&&!obj.del){await save(id,obj);n++}
+    else if(!mine||(obj.u||0)>(mine.u||0)){await save(id,obj,true);n++}
+  }
+  $('bkPw').value='';$('bkFile').value='';render();$('bkUndo').checked=false;say(n+' records added or updated')});
+$('csv').onclick=()=>exportCsv([...txs.values()]);
+function exportCsv(list){
+  // Prefix formula-like text so spreadsheets do not execute it.
+  const c=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[...list].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.type,accName(t.acc),t.to?accName(t.to):'',(t.amt/100).toFixed(2),t.cat||'',t.rem,t.desc||''].map(c).join(','));
+  download('khata-'+today()+'.csv','﻿Date,Type,Account,To,Amount,Category,Remark,Bank details\n'+rows.join('\n'))}
+
+const retry=async fn=>{for(let n=0;;n++){try{return await fn()}catch(e){if(n>=5||!['resource_exhausted','unavailable'].includes(e.code))throw e;await new Promise(r=>setTimeout(r,1000*(n+1)))}}};
+// Moves every record from the old key to the new one. Safe to run again if interrupted.
+async function rekey(newKey,oldKey){
+  for(const [id,d] of [...stored]){
+    try{await open(newKey,id,d);continue}catch(e){}
+    let obj;try{obj=await open(oldKey,id,d)}catch(e){continue}
+    const sealed=await seal(newKey,id,obj);
+    await retry(()=>col.doc(id).set(sealed));stored.set(id,sealed);touch();
+  }
+  const {old,...done}=vault;
+  await retry(()=>col.doc('vault').set(done));vault=done;
+}
+$('pcForm').onsubmit=e=>{e.preventDefault();busy($('pcBtn'),async()=>{
+  const cur=$('pcOld').value,next=$('pcNew').value;
+  if(next.length<8)return say('Use at least 8 characters.');
+  if(next!==$('pcNew2').value)return say('The new passcodes do not match.');
+  const oldRaw=await bits(cur,unb64(vault.salt),vault.iter),oldKey=await toKey(oldRaw);
+  try{await open(oldKey,'vault',vault.check)}catch(err){return say('Current passcode is wrong.')}
+  say('Changing passcode. Keep the app open.');
+  const salt=crypto.getRandomValues(new Uint8Array(16)),newKey=await derive(next,salt,ITER);
+  // The old key is kept, locked by the new one, until every record has moved.
+  const v={salt:b64(salt),iter:ITER,check:await seal(newKey,'vault',{ok:1}),old:await seal(newKey,'old',b64(oldRaw))};
+  const before=vault;vault=v;
+  try{await col.doc('vault').set(v)}catch(err){vault=before;throw err}
+  const settings=local?await open(oldKey,'cloud',local):null;
+  key=newKey;
+  if(settings){const sealed=await seal(newKey,'cloud',settings);await col.doc('cloud').set(sealed);local=sealed}
+  try{await rekey(newKey,oldKey)}catch(err){return say('Passcode changed. Unlock again to finish updating records.')}
+  $('pcForm').reset();say('Passcode changed');
+})};
+
+function lock(){
+  if(!key)return;key=null;accounts.clear();txs.clear();clearTimeout(idle);
+  drafts.clear();rvShown=15;$('rvList').replaceChildren();cloud=null;clearTimeout(syncTimer);$('cForm').reset();showCloud();closeRow();clearImport();$('pcForm').reset();resetAc();$('dRem').value=$('dDesc').textContent=$('dTitle').textContent='';$('q').value='';$('fCat').value='';$('found').textContent='';$('bkPw').value='';
+  ['list','accList','fAcc','imAcc','fFrom','fTo','catSum','months','ins','inPeriod'].forEach(i=>$(i).replaceChildren());$('total').textContent=$('month').textContent='';
+  $('app').hidden=$('lockBtn').hidden=true;$('gate').hidden=false;gate();
+}
+const touch=()=>{clearTimeout(idle);if(key)idle=setTimeout(lock,5*60000)};
+['pointerdown','keydown'].forEach(e=>addEventListener(e,touch));
+$('lockBtn').onclick=lock;
+// Lock as soon as the app is left, except while Android's file picker is open.
+let picking=0;
+document.addEventListener('click',e=>{if(e.target.type==='file')picking=Date.now()},true);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){picking=0;return}
+  if(Date.now()-picking>120000)lock();
+});
+
+function gate(){
+  $('gateTitle').textContent=vault?'Locked':'Create your passcode';
+  $('gateNote').textContent=vault?'':'At least 8 characters. It is never stored, so if you forget it your records cannot be recovered.';
+  $('pw2Wrap').hidden=!!vault;$('gateBtn').textContent=vault?'Unlock':'Create';
+  $('gateForm').hidden=false;$('pw').value=$('pw2').value='';
+}
+$('gateForm').onsubmit=e=>{e.preventDefault();busy($('gateBtn'),async()=>{
+  const pw=$('pw').value;
+  if(!vault){
+    if(pw.length<8)return say('Use at least 8 characters.');
+    if(pw!==$('pw2').value)return say('The two passcodes do not match.');
+    const salt=crypto.getRandomValues(new Uint8Array(16)),k=await derive(pw,salt,ITER);
+    const v={salt:b64(salt),iter:ITER,check:await seal(k,'vault',{ok:1})};
+    await col.doc('vault').set(v);vault=v;key=k;
+  }else{
+    const k=await derive(pw,unb64(vault.salt),vault.iter);
+    try{await open(k,'vault',vault.check)}catch(err){return say('Wrong passcode.')}
+    key=k;
+  }
+  if(vault.old){
+    try{await rekey(key,await toKey(unb64(await open(key,'old',vault.old))))}catch(err){say('Some records are still being updated. Unlock again later.')}
+  }
+  accounts.clear();txs.clear();let bad=0;
+  for(const [id,d] of stored){try{const o=await open(key,id,d);if(!o.del)(id[0]==='a'?accounts:txs).set(id,o)}catch(err){bad++}}
+  $('pw').value=$('pw2').value='';$('gate').hidden=true;$('app').hidden=$('lockBtn').hidden=false;
+  render();touch();startCloud();if(bad)say(bad+' records could not be read.');
+})};
+
+/* Online copy: only encrypted records leave the phone. */
+let cloud=null,local=null,syncing=false,syncTimer=null,lastPull=0;const dirty=new Set();
+const status=t=>{$('cStat').textContent=t};
+const showCloud=()=>{$('cForm').hidden=!!cloud;$('cOn').hidden=!cloud;if(!cloud)status('Not connected.')};
+async function api(url,opt){
+  const r=await fetch(url,opt),j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}
+  return j;
+}
+const docsUrl=c=>'https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(c.proj)+'/databases/(default)/documents/users/'+c.uid+'/khata';
+async function token(c){
+  if(c.id&&Date.now()<c.exp)return c.id;
+  const j=await api('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(c.api),{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:c.refresh})});
+  c.id=j.id_token;c.refresh=j.refresh_token;c.exp=Date.now()+3000000;return c.id;
+}
+const auth=async c=>({Authorization:'Bearer '+await token(c)});
+async function write(c,id,d){
+  await api(docsUrl(c)+'/'+encodeURIComponent(id),{method:'PATCH',headers:{...await auth(c),'Content-Type':'application/json'},
+    body:JSON.stringify({fields:Object.fromEntries(Object.entries(d).map(([k,v])=>[k,{stringValue:String(v)}]))})});
+}
+const plain=doc=>Object.fromEntries(Object.entries(doc.fields||{}).map(([k,v])=>[k,v.stringValue]));
+async function readAll(c){
+  const out=new Map();let page='';
+  do{
+    const j=await api(docsUrl(c)+'?pageSize=300'+(page?'&pageToken='+encodeURIComponent(page):''),{headers:await auth(c)});
+    (j.documents||[]).forEach(d=>out.set(decodeURIComponent(d.name.split('/').pop()),plain(d)));
+    page=j.nextPageToken||'';
+  }while(page);
+  return out;
+}
+const saveCloud=async()=>{const sealed=await seal(key,'cloud',cloud?{api:cloud.api,proj:cloud.proj,uid:cloud.uid,refresh:cloud.refresh,raw:cloud.raw}:{off:true});await col.doc('cloud').set(sealed);local=sealed};
+function queueSync(){if(!cloud)return;clearTimeout(syncTimer);syncTimer=setTimeout(pushChanges,2000)}
+async function pushChanges(){
+  if(!cloud||!key||!dirty.size)return;
+  if(syncing){queueSync();return}
+  syncing=true;
+  const c=cloud,mine=key;let n=0;
+  try{
+    const ck=await toKey(unb64(c.raw));
+    for(const id of [...dirty]){
+      if(cloud!==c||key!==mine)return;
+      dirty.delete(id);
+      try{await write(c,id,await seal(ck,id,await open(key,id,stored.get(id))))}catch(e){dirty.add(id);throw e}
+      n++;status('Uploading '+n+'…');
+    }
+    await saveCloud();status('Synced at '+new Date().toLocaleTimeString('en-IN')+': '+n+' sent.');
+  }catch(e){status('Not uploaded yet: '+e.message+'. Tap Sync now later.')}
+  finally{syncing=false}
+}
+async function syncNow(){
+  if(!cloud||!key)return;
+  if(syncing)return;
+  syncing=true;lastPull=Date.now();dirty.clear();
+  const c=cloud,mine=key,live=()=>cloud===c&&key===mine;
+  try{
+    status('Syncing…');
+    const ck=await toKey(unb64(c.raw)),remote=await readAll(c);let down=0,up=0,bad=0;
+    const theirs=new Map();
+    for(const [id,d] of remote){
+      if(id==='vault')continue;
+      if(!live())return;
+      let obj;try{obj=await open(ck,id,d)}catch(e){bad++;continue}
+      theirs.set(id,obj.u||0);
+      const here=stored.has(id)?await open(key,id,stored.get(id)):null;
+      if(!live())return;
+      if(!here||(obj.u||0)>(here.u||0)){await put(id,obj,true);down++}
+    }
+    for(const [id,d] of [...stored]){
+      if(!live())return;
+      const obj=await open(key,id,d);
+      if(!remote.has(id)||(theirs.has(id)&&(obj.u||0)>theirs.get(id))){await write(c,id,await seal(ck,id,obj));up++}
+    }
+    if(!live())return;
+    await saveCloud();
+    if(down)render();
+    status('Synced at '+new Date().toLocaleTimeString('en-IN')+': '+down+' received, '+up+' sent'+(bad?', '+bad+' unreadable':'')+'.');
+  }catch(e){
+    status(!navigator.onLine?'Offline. Will sync when you are back online.':'Sync failed: '+e.message);
+  }finally{
+    syncing=false;if(dirty.size)queueSync()
+  }
+}
+async function startCloud(){
+  cloud=null;
+  if(local){try{const c=await open(key,'cloud',local);if(!c.off)cloud=c}catch(e){}}
+  showCloud();if(cloud)syncNow();
+}
+$('cForm').onsubmit=e=>{e.preventDefault();busy($('cBtn'),async()=>{
+  const c={api:$('cKey').value.trim(),proj:$('cProj').value.trim()},code=$('cCode').value;
+  if(code.length<8)return status('The sync passcode needs at least 8 characters.');
+  status('Connecting…');
+  try{
+    const j=await api('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(c.api),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('cMail').value.trim(),password:$('cPass').value,returnSecureToken:true})});
+    c.uid=j.localId;c.refresh=j.refreshToken;c.id=j.idToken;c.exp=Date.now()+3000000;
+    let v=null;
+    try{v=plain(await api(docsUrl(c)+'/vault',{headers:await auth(c)}))}catch(err){if(err.status!==404)throw err}
+    const salt=v?unb64(v.salt):crypto.getRandomValues(new Uint8Array(16)),iter=v?Number(v.iter):ITER;
+    const raw=await bits(code,salt,iter),ck=await toKey(raw);
+    if(v){try{await open(ck,'vault',{iv:v.iv,ct:v.ct})}catch(err){return status('Wrong sync passcode. Use the one you chose on the first phone.')}}
+    else await write(c,'vault',{salt:b64(salt),iter,...await seal(ck,'vault',{ok:1})});
+    c.raw=b64(raw);
+    if(!key)return;
+    cloud=c;await saveCloud();$('cForm').reset();showCloud();await syncNow();
+  }catch(err){status('Could not connect: '+err.message)}
+})};
+$('cNow').onclick=syncNow;
+$('cOff').onclick=async()=>{cloud=null;clearTimeout(syncTimer);await saveCloud();showCloud()};
+addEventListener('online',syncNow);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastPull>600000)syncNow()});
+
+function fail(t){$('gateTitle').textContent='Cannot open your records';$('gateNote').textContent=t;$('gateForm').hidden=true}
+function database(){
+  return new Promise((ok,no)=>{const r=indexedDB.open('khata',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('docs');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+}
+(async()=>{
+  try{
+    if(!window.crypto||!crypto.subtle)throw new Error('insecure');
+    const idb=await database();
+    const run=(mode,fn)=>new Promise((ok,no)=>{const t=idb.transaction('docs',mode),q=fn(t.objectStore('docs'));
+      t.oncomplete=()=>ok(q.result);t.onabort=t.onerror=()=>no(t.error)});
+    col={doc:id=>({set:d=>run('readwrite',o=>o.put(d,id))})};
+    const [ids,docs]=await Promise.all([run('readonly',o=>o.getAllKeys()),run('readonly',o=>o.getAll())]);
+    ids.forEach((id,i)=>{if(id==='vault')vault=docs[i];else if(id==='cloud')local=docs[i];else stored.set(id,docs[i])});
+    gate();
+    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+    if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+  }catch(e){fail('Open the app from its https web address in Chrome.')}
+})();
+})();
+</script>
+</body>
+</html>
